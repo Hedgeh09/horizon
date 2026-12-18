@@ -772,7 +772,7 @@ class SdkPairTests(unittest.TestCase):
             "sdk.json", "SHA256SUMS", "SHA256SUMS.sig", "api-source.tar.xz", "build-data.tar.xz", "surface.json", "calls.json",
             *(f"{kind}-{leg}.tar.xz" for kind in ("runtime", "api", "engine") for leg in (
                 "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu-server", "x86_64-pc-windows-gnu",
-                "aarch64-apple-darwin")))]
+                "aarch64-apple-darwin", "x86_64-apple-darwin")))]
         release = {"draft": False, "tag_name": "sdk-" + "a" * 40, "assets": assets}
         for changes, expected in [({}, True), ({"draft": True}, False),
                                   ({"tag_name": "sdk-" + "b" * 40}, False),
@@ -780,6 +780,13 @@ class SdkPairTests(unittest.TestCase):
                                   ({"tag_name": "prebuilt-" + "a" * 40}, False)]:
             with mock.patch.object(nightly.train, "gh_json", return_value=[[], [{**release, **changes}]]):
                 self.assertEqual(nightly.sdk_ready("a" * 40), expected)
+        # Published SDKs before the Intel Mac leg still provide a surface baseline, not a new Nightly.
+        for with_calls in (True, False):
+            old = [a for a in assets if "x86_64-apple-darwin" not in a["name"]
+                   and (with_calls or a["name"] != "calls.json")]
+            with mock.patch.object(nightly.train, "gh_json", return_value=[[{**release, "assets": old}]]):
+                self.assertFalse(nightly.sdk_ready("a" * 40))
+                self.assertIn("a" * 40, nightly.legacy_sdk_shas())
         for index in range(len(assets)):
             with mock.patch.object(nightly.train, "gh_json", return_value=[[{
                     **release, "assets": assets[:index] + assets[index + 1:]}]]):
@@ -1263,8 +1270,14 @@ class PrebuiltGameCacheTests(unittest.TestCase):
     ROUTE = ("prebuilt-game.yml", "prebuilt-game-build.yml", "sdk-publish.yml")
     ACTIONS = {"actions/checkout", "actions/setup-python", "actions/upload-artifact", "actions/download-artifact",
                "dtolnay/rust-toolchain"}
-    HOSTED = {"ubuntu-latest", "windows-latest", "macos-15", "blacksmith-16vcpu-ubuntu-2204"}
+    HOSTED = {"ubuntu-latest", "windows-latest", "macos-15", "macos-15-intel", "blacksmith-16vcpu-ubuntu-2204"}
     WORDS = ("sccache", "RUSTC_WRAPPER", "runner-env.sh", "compiler-cache.sh", "stickydisk", "rust-cache")
+
+    def test_intel_mac_sdk_uses_a_matching_compiler_host(self):
+        workflow = yaml.safe_load((WORKFLOWS / "prebuilt-game-build.yml").read_text())
+        legs = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
+        self.assertEqual([leg["os"] for leg in legs if leg["target"] == "x86_64-apple-darwin"],
+                         ["macos-15-intel"])
 
     def test_the_linux_sdk_legs_use_the_blacksmith_ubuntu_2204_image(self):
         workflow = yaml.safe_load((WORKFLOWS / "prebuilt-game-build.yml").read_text())

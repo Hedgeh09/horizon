@@ -62,6 +62,11 @@ jobs:
           - name: macos
             os: macos-15
             target: aarch64-apple-darwin
+          # Intel Macs on a hosted Intel image: a native mod compiles on the player's Mac, so the SDK's compiler host
+          # is its target (the exact-host check below), unlike the game's x64 build, cross-built on Apple Silicon.
+          - name: macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     defaults:

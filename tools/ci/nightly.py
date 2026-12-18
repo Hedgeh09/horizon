@@ -240,15 +240,16 @@ def package_format() -> int:
 
 # The SDK's packing legs (prebuilt-game-build.yml's matrix): each target, and the Linux server's side.
 SDK_LEGS = (("x86_64-unknown-linux-gnu", ""), ("x86_64-unknown-linux-gnu", "-server"),
-            ("x86_64-pc-windows-gnu", ""), ("aarch64-apple-darwin", ""))
+            ("x86_64-pc-windows-gnu", ""), ("aarch64-apple-darwin", ""), ("x86_64-apple-darwin", ""))
 # The SDK's assets beside its index: each packing leg's three slices, one build data and surface (gathered once,
 # tools/prebuilt_game.py gather) and the API source (tools/sdk_api_source.py). What the publish job refuses to
 # release without (`nightly.py sdk-archives`), and what a mod tool's fetch needs.
 SDK_ARCHIVES = tuple(f"{kind}-{target}{side}.tar.xz" for target, side in SDK_LEGS
                      for kind in ("runtime", "api", "engine")) + ("api-source.tar.xz", "build-data.tar.xz", "surface.json", "calls.json")
-# SDKs published before the calls boundary became an asset remain usable as historical baselines. Their calls are
-# reconstructed from the source commit when a surface comparison needs them.
-LEGACY_SDK_ARCHIVES = tuple(name for name in SDK_ARCHIVES if name != "calls.json")
+# Historical comparisons still need SDKs published before the Intel Mac leg and, earlier, calls.json.
+# Only the baseline lookup uses this smaller inventory; a new Nightly requires every slice.
+LEGACY_SDK_ARCHIVES = tuple(name for name in SDK_ARCHIVES
+                            if name != "calls.json" and not name.endswith("-x86_64-apple-darwin.tar.xz"))
 # Beside them in the release: the index and the signed sums (`horizon_mod_package::sdk::BESIDE_ASSETS`).
 SDK_INDEX = "sdk.json"
 SDK_ASSETS = SDK_ARCHIVES + (SDK_INDEX, "SHA256SUMS", "SHA256SUMS.sig")
