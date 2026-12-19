@@ -5,8 +5,67 @@ on:
 permissions:
   contents: read
 jobs:
+  readiness:
+    if: >-
+      github.repository == 'Hedgeh09/horizon' && startsWith(github.event.head_commit.message, 'ci(fork): pr_ready')
+    name: Official pr_ready (PR 25387)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      PR_HEAD: 8b81fd0decc321a9e853dc95ff914be3d33f2b49
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      RUST_TEST_THREADS: '2'
+      RUSTFLAGS: -Zthreads=2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PR_HEAD }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Verify source and upstream history
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git remote add upstream https://github.com/horizon-rust/horizon.git
+          git fetch --no-tags --depth=512 upstream main:refs/remotes/upstream/main
+          git rev-parse HEAD upstream/main
+          git merge-base HEAD upstream/main
+          git diff --stat upstream/main...HEAD
+          git diff --check upstream/main...HEAD
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install Linux dependencies and stable Rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          python3 -m pip install PyYAML==6.0.3
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup override set stable
+          rustc -vV
+          df -h .
+      - name: Run project self-check and retain its exit status
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 tools/pr_ready.py --base upstream/main | tee "$RUNNER_TEMP/pr-ready.md"
+      - name: Show the original report even on failure
+        if: always()
+        run: |
+          if test -s "$RUNNER_TEMP/pr-ready.md"; then
+            cat "$RUNNER_TEMP/pr-ready.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No report produced; see the failing step.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
   validate:
-    if: github.repository == 'Hedgeh09/horizon'
+    if: >-
+      github.repository == 'Hedgeh09/horizon' && !startsWith(github.event.head_commit.message, 'ci(fork): pr_ready')
     name: ${{ matrix.task }}
     strategy:
       fail-fast: false
