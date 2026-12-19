@@ -1276,8 +1276,9 @@ class PrebuiltGameCacheTests(unittest.TestCase):
     def test_intel_mac_sdk_uses_a_matching_compiler_host(self):
         workflow = yaml.safe_load((WORKFLOWS / "prebuilt-game-build.yml").read_text())
         legs = workflow["jobs"]["build"]["strategy"]["matrix"]["include"]
-        self.assertEqual([leg["os"] for leg in legs if leg["target"] == "x86_64-apple-darwin"],
-                         ["macos-15-intel"])
+        self.assertEqual([(leg["os"], leg["timeout"]) for leg in legs if leg["target"] == "x86_64-apple-darwin"],
+                         [("macos-15-intel", 180)])
+        self.assertEqual(workflow["jobs"]["build"]["timeout-minutes"], "${{ matrix.timeout || 120 }}")
 
     def test_the_linux_sdk_legs_use_the_blacksmith_ubuntu_2204_image(self):
         workflow = yaml.safe_load((WORKFLOWS / "prebuilt-game-build.yml").read_text())
