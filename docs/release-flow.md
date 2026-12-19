@@ -264,8 +264,10 @@ flowchart LR
 The mod SDK of a Nightly is built inside `nightly build`, for the exact main commit `pick` chose:
 
 1. `sdk` builds the commit's prebuilt SDK on hosted runners (`prebuilt-game-build.yml`), next to the game's build.
-   All five legs must pass: Linux client and server, Windows GNU client, macOS ARM64 client and macOS x64 client
-   (on a hosted Intel Mac, `macos-15-intel`). Each builds two
+   Linux client and server, Windows GNU client and macOS ARM64 client are required on both sides of the Intel
+   transition. For builds declaring the macOS x64 client, `macos-15-intel` is required too. The builder and the
+   signed-index checks read the selected commit's literal `SDK_LEGS` without executing it. An old four-leg commit
+   keeps its four-leg contract even on a rebuild; missing files never downgrade a five-leg build. Each leg builds two
    native starter mods against the SDK alone, starts their installed executable, and checks Windows export capacity.
    A live run can reuse an existing SDK only after its complete inventory and signed index are authenticated.
    Each leg logs its runner's cores and memory. On a dry run only (`dry_run`, which sets `HORIZON_SDK_TIMINGS`), it
@@ -287,7 +289,7 @@ The mod SDK of a Nightly is built inside `nightly build`, for the exact main com
    checks `require-sdk` again before rotation and before creating the Nightly.
 
 `prebuilt-game.yml` is the same SDK build/publication route by hand. It defaults to a full dry run; branch runs are
-always dry. Dry runs rebuild all five legs, use a throwaway signing key, and publish no SDK tag or release. Nightly
+always dry. Dry runs rebuild all legs declared by that commit, use a throwaway signing key, and publish no SDK tag or release. Nightly
 dry runs consume that run's validated index without requiring a published SDK, and run beside a real Nightly in a
 concurrency group of their own ([When it releases](#when-it-releases)).
 
