@@ -8,7 +8,7 @@ jobs:
   regression:
     if: >-
       github.repository == 'Hedgeh09/horizon' && startsWith(github.event.head_commit.message, 'ci(fork): pr_ready')
-    name: Isolate flags and fork identity on PR 25387
+    name: Intel transition and hosted runner regressions
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -18,45 +18,33 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 8b81fd0decc321a9e853dc95ff914be3d33f2b49
-          fetch-depth: 4
+          ref: 2956b840d3293b277e331a88a4e3939176d817f3
+          fetch-depth: 5
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Compare the same modules without changing the source
-        shell: bash
+      - name: Check real four- and five-leg declarations via the read-only GitHub API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = 2956b840d3293b277e331a88a4e3939176d817f3
+          before=$(python3 tools/ci/nightly.py sdk-intel d095581f5b7f10080ba5b785a948f77c2c8074af)
+          after=$(python3 tools/ci/nightly.py sdk-intel "$(git rev-parse HEAD)")
+          echo "Intel leg: previous=$before current=$after"
+          test "$before" = false
+          test "$after" = true
+      - name: Run targeted tests in the standalone environment
         run: |
           python3 -m pip install PyYAML==6.0.3
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup override set stable
-          rustc -vV
-          modules=(tests.test_check_layers tests.test_nightly tests.test_pr_ready)
-          probe() {
-            local label=$1 status=0
-            shift
-            "$@" >"$RUNNER_TEMP/$label.log" 2>&1 || status=$?
-            echo "$label exit=$status"
-            grep -E '^(FAIL:|ERROR:|Ran [0-9]+ tests|FAILED |OK)' "$RUNNER_TEMP/$label.log" || true
-            if [[ $status != 0 ]]; then
-              tail -100 "$RUNNER_TEMP/$label.log"
-            fi
-            return "$status"
-          }
-          probe previous env RUSTFLAGS=-Zthreads=2 python3 -m unittest "${modules[@]}" || echo 'Previous configuration failed; see diagnostics above.'
-          probe fork python3 -m unittest "${modules[@]}" || echo 'Fork configuration failed; see diagnostics above.'
-          base=d095581f5b7f10080ba5b785a948f77c2c8074af
-          git worktree add --detach "$RUNNER_TEMP/base" "$base"
-          (cd "$RUNNER_TEMP/base" && probe upstream python3 -m unittest tests.test_nightly.SdkPairTests.test_an_sdk_asset_is_trusted_only_under_the_forks_signature_for_its_own_tag) || echo 'Upstream fixture failed on the fork; see diagnostics above.'
-          test -z "$(git status --porcelain)"
-          probe standalone env -u GITHUB_REPOSITORY python3 -m unittest "${modules[@]}"
+          env -u GITHUB_REPOSITORY python3 -m unittest tests.test_nightly tests.test_prebuilt_game tests.test_modding_sdk_tables tests.test_ci_runners tests.test_ci_concurrency
   readiness:
     needs: regression
     name: Official pr_ready (PR 25387, standalone environment)
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      PR_HEAD: 8b81fd0decc321a9e853dc95ff914be3d33f2b49
+      PR_HEAD: 2956b840d3293b277e331a88a4e3939176d817f3
       CARGO_BUILD_JOBS: '2'
       CARGO_INCREMENTAL: '0'
       RUST_TEST_THREADS: '2'
@@ -64,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.PR_HEAD }}
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Verify source and upstream history
         run: |
