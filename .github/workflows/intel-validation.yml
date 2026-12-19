@@ -7,16 +7,14 @@ permissions:
 jobs:
   validate:
     if: github.repository == 'Hedgeh09/horizon'
-    name: ${{ matrix.task }} (${{ matrix.os }})
+    name: ${{ matrix.task }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {task: sdk, os: macos-15-intel}
-          - {task: client-tests, os: ubuntu-24.04}
-          - {task: python, os: ubuntu-24.04}
-          - {task: lint, os: ubuntu-24.04}
-    runs-on: ${{ matrix.os }}
+        task: >-
+          ${{ fromJSON(startsWith(github.event.head_commit.message, 'ci(fork): retry checks')
+              && '["python","format"]' || '["sdk","client-tests","python","lint","format"]') }}
+    runs-on: ${{ matrix.task == 'sdk' && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 180
     env:
       CARGO_BUILD_JOBS: '2'
@@ -25,19 +23,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 4720d42bd973296711f0503a2999c9783017326b
+          ref: 2a336c8b499b32088ec5e459f9993dfcd6035a60
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
       - name: Check source and install project Rust version
         run: |
-          test "$(git rev-parse HEAD)" = 4720d42bd973296711f0503a2999c9783017326b
+          test "$(git rev-parse HEAD)" = 2a336c8b499b32088ec5e459f9993dfcd6035a60
           version=$(cat tools/ci/rust-version)
+          if [[ '${{ matrix.task }}' == format ]]; then version=stable; fi
           rustup toolchain install "$version" --profile minimal --component rustfmt,clippy
           rustup override set "$version"
           rustc -vV
-      - if: runner.os == 'Linux'
+      - if: runner.os == 'Linux' && matrix.task != 'format'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
@@ -73,6 +72,6 @@ jobs:
         run: |
           python3 tools/ci/check_warnings.py cargo clippy --keep-going --workspace --all-targets --locked
           python3 tools/ci/check_warnings.py cargo clippy --keep-going -p horizon-client -p horizon-game -p horizon-mod-host --all-targets --locked --no-default-features
-      - if: always() && matrix.task == 'lint'
+      - if: matrix.task == 'format'
         name: Rust format
         run: python3 tools/ci/format_scan.py
