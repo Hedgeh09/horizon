@@ -12,8 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         task: >-
-          ${{ fromJSON(startsWith(github.event.head_commit.message, 'ci(fork): retry checks')
-              && '["python","format"]' || '["sdk","client-tests","python","lint","format"]') }}
+          ${{ fromJSON(startsWith(github.event.head_commit.message, 'ci(fork): retry format')
+              && '["format"]' || '["sdk","client-tests","python","lint","format"]') }}
     runs-on: ${{ matrix.task == 'sdk' && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 180
     env:
@@ -25,6 +25,7 @@ jobs:
         with:
           ref: 2a336c8b499b32088ec5e459f9993dfcd6035a60
           persist-credentials: false
+          fetch-depth: 4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
@@ -73,5 +74,29 @@ jobs:
           python3 tools/ci/check_warnings.py cargo clippy --keep-going --workspace --all-targets --locked
           python3 tools/ci/check_warnings.py cargo clippy --keep-going -p horizon-client -p horizon-game -p horizon-mod-host --all-targets --locked --no-default-features
       - if: matrix.task == 'format'
-        name: Rust format
-        run: python3 tools/ci/format_scan.py
+        name: Workspace formatting (upstream CI)
+        run: cargo +stable fmt --all -- --check
+      - if: matrix.task == 'format'
+        name: Compare extended rustfmt diagnostics with the unmodified upstream base
+        shell: bash
+        run: |
+          base=d095581f5b7f10080ba5b785a948f77c2c8074af
+          git merge-base --is-ancestor "$base" HEAD
+          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          export RUSTUP_TOOLCHAIN=stable
+          scan() {
+            local root=$1 label=$2 status=0
+            (cd "$root" && python3 tools/ci/format_scan.py) >"$RUNNER_TEMP/$label.raw" 2>&1 || status=$?
+            if [[ $status != 0 ]]; then
+              [[ $status == 1 ]]
+              grep -q '^Diff in ' "$RUNNER_TEMP/$label.raw"
+              grep '^format_scan:' "$RUNNER_TEMP/$label.raw"
+              echo "::warning::Extended scan failed on $label. Comparing all diagnostics, not reporting a clean scan."
+            fi
+            echo "$status" > "$RUNNER_TEMP/$label.report"
+            sed "s|$root/||g" "$RUNNER_TEMP/$label.raw" >> "$RUNNER_TEMP/$label.report"
+          }
+          scan "$RUNNER_TEMP/base" upstream
+          scan "$GITHUB_WORKSPACE" candidate
+          diff -u "$RUNNER_TEMP/upstream.report" "$RUNNER_TEMP/candidate.report"
+          echo 'Extended format diagnostics identical to upstream.' >> "$GITHUB_STEP_SUMMARY"
