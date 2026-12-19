@@ -5,10 +5,54 @@ on:
 permissions:
   contents: read
 jobs:
-  readiness:
+  regression:
     if: >-
       github.repository == 'Hedgeh09/horizon' && startsWith(github.event.head_commit.message, 'ci(fork): pr_ready')
-    name: Official pr_ready (PR 25387)
+    name: Isolate flags and fork identity on PR 25387
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      RUST_TEST_THREADS: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8b81fd0decc321a9e853dc95ff914be3d33f2b49
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Compare the same modules without changing the source
+        shell: bash
+        run: |
+          python3 -m pip install PyYAML==6.0.3
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup override set stable
+          rustc -vV
+          modules=(tests.test_check_layers tests.test_nightly tests.test_pr_ready)
+          probe() {
+            local label=$1 status=0
+            shift
+            "$@" >"$RUNNER_TEMP/$label.log" 2>&1 || status=$?
+            echo "$label exit=$status"
+            grep -E '^(FAIL:|ERROR:|Ran [0-9]+ tests|FAILED |OK)' "$RUNNER_TEMP/$label.log" || true
+            if [[ $status != 0 ]]; then
+              tail -100 "$RUNNER_TEMP/$label.log"
+            fi
+            return "$status"
+          }
+          probe previous env RUSTFLAGS=-Zthreads=2 python3 -m unittest "${modules[@]}" || echo 'Previous configuration failed; see diagnostics above.'
+          probe fork python3 -m unittest "${modules[@]}" || echo 'Fork configuration failed; see diagnostics above.'
+          base=d095581f5b7f10080ba5b785a948f77c2c8074af
+          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          (cd "$RUNNER_TEMP/base" && probe upstream python3 -m unittest tests.test_nightly.SdkPairTests.test_an_sdk_asset_is_trusted_only_under_the_forks_signature_for_its_own_tag) || echo 'Upstream fixture failed on the fork; see diagnostics above.'
+          test -z "$(git status --porcelain)"
+          probe standalone env -u GITHUB_REPOSITORY python3 -m unittest "${modules[@]}"
+  readiness:
+    needs: regression
+    name: Official pr_ready (PR 25387, standalone environment)
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -16,7 +60,6 @@ jobs:
       CARGO_BUILD_JOBS: '2'
       CARGO_INCREMENTAL: '0'
       RUST_TEST_THREADS: '2'
-      RUSTFLAGS: -Zthreads=2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -53,7 +96,9 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python3 tools/pr_ready.py --base upstream/main | tee "$RUNNER_TEMP/pr-ready.md"
+          # Match a standalone checkout, without substituting an upstream identity.
+          echo 'Standalone run: GITHUB_REPOSITORY unset; no global RUSTFLAGS. See regression job for the fork results.' >> "$GITHUB_STEP_SUMMARY"
+          env -u GITHUB_REPOSITORY python3 tools/pr_ready.py --base upstream/main | tee "$RUNNER_TEMP/pr-ready.md"
       - name: Show the original report even on failure
         if: always()
         run: |
