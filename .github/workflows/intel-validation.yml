@@ -29,7 +29,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = 5fb6889d12a683076748e2ca9d34d6300ffe6e6e
-          before=$(python3 tools/ci/nightly.py sdk-intel 7bb1dbb16cee81d9f44b45553ab378e258aa8e16)
+          base=$(git rev-parse HEAD^2)
+          test "$base" = 7bb1dbb16cee81d9f44b45553ab378e258aa8e16
+          git diff --exit-code "$base" HEAD -- crates/
+          before=$(python3 tools/ci/nightly.py sdk-intel "$base")
           after=$(python3 tools/ci/nightly.py sdk-intel "$(git rev-parse HEAD)")
           echo "Intel leg: previous=$before current=$after"
           test "$before" = false
