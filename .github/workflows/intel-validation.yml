@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 2956b840d3293b277e331a88a4e3939176d817f3
+          ref: 5fb6889d12a683076748e2ca9d34d6300ffe6e6e
           fetch-depth: 5
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -28,23 +28,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(git rev-parse HEAD)" = 2956b840d3293b277e331a88a4e3939176d817f3
-          before=$(python3 tools/ci/nightly.py sdk-intel d095581f5b7f10080ba5b785a948f77c2c8074af)
+          test "$(git rev-parse HEAD)" = 5fb6889d12a683076748e2ca9d34d6300ffe6e6e
+          before=$(python3 tools/ci/nightly.py sdk-intel 7bb1dbb16cee81d9f44b45553ab378e258aa8e16)
           after=$(python3 tools/ci/nightly.py sdk-intel "$(git rev-parse HEAD)")
           echo "Intel leg: previous=$before current=$after"
           test "$before" = false
           test "$after" = true
-      - name: Run targeted tests in the standalone environment
+      - name: Run targeted tests under the actual fork identity
         run: |
           python3 -m pip install PyYAML==6.0.3
-          env -u GITHUB_REPOSITORY python3 -m unittest tests.test_nightly tests.test_prebuilt_game tests.test_modding_sdk_tables tests.test_ci_runners tests.test_ci_concurrency
+          python3 -m unittest tests.test_nightly tests.test_prebuilt_game tests.test_modding_sdk_tables tests.test_ci_runners tests.test_ci_concurrency
   readiness:
     needs: regression
-    name: Official pr_ready (PR 25387, standalone environment)
+    name: Official pr_ready (PR 25387, merged head)
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      PR_HEAD: 2956b840d3293b277e331a88a4e3939176d817f3
+      PR_HEAD: 5fb6889d12a683076748e2ca9d34d6300ffe6e6e
       CARGO_BUILD_JOBS: '2'
       CARGO_INCREMENTAL: '0'
       RUST_TEST_THREADS: '2'
@@ -84,9 +84,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          # Match a standalone checkout, without substituting an upstream identity.
-          echo 'Standalone run: GITHUB_REPOSITORY unset; no global RUSTFLAGS. See regression job for the fork results.' >> "$GITHUB_STEP_SUMMARY"
-          env -u GITHUB_REPOSITORY python3 tools/pr_ready.py --base upstream/main | tee "$RUNNER_TEMP/pr-ready.md"
+          python3 tools/pr_ready.py --base upstream/main | tee "$RUNNER_TEMP/pr-ready.md"
       - name: Show the original report even on failure
         if: always()
         run: |
